@@ -386,9 +386,13 @@ model War {
    */
   discordMessages  String          @default("[]") @db.Text
   /**
-   * Discord "Zamanlanmış Etkinlik" kimliği — savaş açılınca oluşturulur, tarih/başlık değişince güncellenir
+   * Ana klan sunucusundaki Discord "Zamanlanmış Etkinlik" kimliği — eski tek-sunuculu alan
    */
   discordEventId   String?
+  /**
+   * JSON: [{serverId, eventId}] — duyurunun gittiği her sunucudaki etkinlik
+   */
+  discordEvents    String          @default("[]") @db.Text
   combatLogs       CombatLog[]
   combatSessions   CombatSession[]
   reminder10hSent  Boolean         @default(false)

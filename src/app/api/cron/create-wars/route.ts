@@ -3,6 +3,7 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendWarToDiscord, sendChannelText } from "@/lib/discord-bot";
+import { etkinlikOlustur, etkinlikOzet } from "@/lib/discord-events";
 
 const CRON_SECRET = process.env.CRON_SECRET;
 const TR_OFFSET_HOURS = 3; // UTC+3
@@ -100,17 +101,22 @@ export async function GET(req: NextRequest) {
     });
 
     // Optionally send to Discord
+    let etkinlik = "";
     if (schedule.sendToDiscord) {
       const sent = await sendWarToDiscord(war);
-    if (sent.length > 0) {
-      await prisma.war.update({
-        where: { id: war.id },
-        data: {
-          discordMessageId: sent[0].messageId,
-          discordMessages: JSON.stringify(sent),
-        },
-      });
-    }
+      if (sent.length > 0) {
+        await prisma.war.update({
+          where: { id: war.id },
+          data: {
+            discordMessageId: sent[0].messageId,
+            discordMessages: JSON.stringify(sent),
+          },
+        });
+      }
+
+      // Duyuru hangi sunuculara gittiyse takvim etkinliği de oraya kurulsun.
+      // Savaş bir gün önce açılıyor, yani etkinlik hep ileri tarihli.
+      etkinlik = etkinlikOzet(await etkinlikOlustur(war));
 
       // Extra plain-text follow-up message
       const dayName = DAY_NAMES_TR[schedule.dayOfWeek];
@@ -118,7 +124,11 @@ export async function GET(req: NextRequest) {
       await sendChannelText(`@everyone ${dayName} ${timeStr} savaşı için katılım bildirmeyi unutmayın! ⚔️`, war.isAllyWar);
     }
 
-    results.push({ id: schedule.id, name: schedule.name, action: `created war #${war.id}` });
+    results.push({
+      id: schedule.id,
+      name: schedule.name,
+      action: `created war #${war.id}${etkinlik ? ` — etkinlik: ${etkinlik}` : ""}`,
+    });
   }
 
   return NextResponse.json({ ok: true, processed: results });

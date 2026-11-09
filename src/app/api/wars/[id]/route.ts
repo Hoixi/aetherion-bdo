@@ -81,8 +81,8 @@ export async function DELETE(_req: Request, { params }: { params: { id: string }
   const session = await getServerSession(authOptions);
   if (!session?.user.canManageWars) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const war = await prisma.war.findUnique({ where: { id: Number(params.id) }, select: { discordEventId: true } });
+  const war = await prisma.war.findUnique({ where: { id: Number(params.id) }, select: { discordEventId: true, discordEvents: true } });
   await prisma.war.delete({ where: { id: Number(params.id) } });
-  await etkinlikSil(war?.discordEventId);
+  await etkinlikSil(war);
   return NextResponse.json({ ok: true });
 }
