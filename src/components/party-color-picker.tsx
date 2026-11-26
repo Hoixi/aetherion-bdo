@@ -1,0 +1,5 @@
+"use client";
+const colors = {Red: "#EF6464", Orange: "#F59E42", Yellow: "#EAB94D", Green: "#4BB98B", Blue: "#579CE4", Purple: "#A78BFA", Pink: "#EC78AF", Gray: "#9CA3AF", Cyan: "#22D3EE", White: "#FFFFFF"};
+export function PartyColorPicker({value, onChange}: {value: string; onChange: (value: string) => void}) {
+  return <fieldset><legend className="mb-2">Parti rengi</legend><div className="flex flex-wrap gap-2">{Object.entries(colors).map(([name,hex]) => <button key={name} type="button" aria-label={name} title={name} aria-pressed={value.toUpperCase() === hex} onClick={() => onChange(hex)} className={`h-6 w-6 rounded-full border border-white/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-bdo-gold ${value.toUpperCase() === hex ? "ring-2 ring-offset-2 ring-offset-black ring-bdo-gold" : ""}`} style={{background: hex}} />)}</div><label className="flex items-center gap-2 mt-2">HEX<input aria-label="Özel HEX renk" value={value} maxLength={7} onChange={e => onChange(e.target.value)} className="bg-bdo-bg border border-bdo-border rounded p-2 w-28" pattern="#[0-9a-fA-F]{6}" required /></label></fieldset>;
+}

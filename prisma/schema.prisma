@@ -459,12 +459,16 @@ model WarParticipant {
 model Party {
   id        Int     @id @default(autoincrement())
   warId     Int
+  icon      String  @default("Swords")
+  color     String  @default("#EF6464")
+  description String @default("") @db.Text
+  capacity  Int     @default(20)
   name      String
   order     Int     @default(0)
   /**
    * Analizde rol içi kıyas için — savunma ve flank main ile aynı ölçüye vurulamaz
    */
-  role      String  @default("MAIN") // MAIN | DEFENSE | FLANK
+  role      String  @default("MAIN") // Legacy MAIN/FLANK + customization roles (see party-customization.ts)
   /**
    * role ile senkron tutulur; eski kod bunu okuyor
    */

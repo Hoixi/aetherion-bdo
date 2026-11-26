@@ -1,3 +1,6 @@
+import { renderToStaticMarkup } from "react-dom/server.browser";
+import { PartyIcon, getPartyIcon } from "@/components/party-icon";
+import { partyColor, roleLabel } from "@/lib/party-customization";
 import { ImageResponse } from "next/og";
 import { prisma } from "@/lib/prisma";
 import { getClassByID, getTypeName } from "@/lib/classes";
@@ -15,12 +18,6 @@ export const runtime = "nodejs";
  * Satori grid desteklemiyor, her şey flex. Yükseklik satır sayısından
  * hesaplanıyor çünkü ImageResponse sabit bir tuval istiyor.
  */
-
-const ROLE_META: Record<string, { label: string; color: string }> = {
-  MAIN:    { label: "MAIN",    color: "#e0b040" },
-  DEFENSE: { label: "SAVUNMA", color: "#6b93ff" },
-  FLANK:   { label: "FLANK",   color: "#b98cff" },
-};
 
 const TIER_COLOR: Record<string, string> = {
   T1: "#e0b040", T2: "#7a8ba3", T3: "#b87333",
@@ -82,7 +79,7 @@ export async function GET(_req: Request, { params }: { params: { warId: string }
       parties: {
         orderBy: { id: "asc" },
         select: {
-          id: true, name: true, role: true, isDefense: true,
+          id: true, name: true, role: true, isDefense: true, icon: true, color: true, capacity: true, description: true,
           members: {
             orderBy: { id: "asc" },
             select: {
@@ -131,7 +128,7 @@ export async function GET(_req: Request, { params }: { params: { warId: string }
   let height = 118 + 52;
   for (let i = 0; i < parties.length; i += COLS) {
     const rowMax = Math.max(1, ...parties.slice(i, i + COLS).map((p) => p.members.length));
-    height += 52 + rowMax * 26 + 14 + 16;
+    height += 72 + rowMax * 26 + 14 + 16;
   }
   if (parties.length === 0) height += 90;
   if (yedek.length) height += 16 + 30 + yedekSatir * 28 + 6;
@@ -199,7 +196,10 @@ export async function GET(_req: Request, { params }: { params: { warId: string }
         }}>
           {parties.map((party) => {
             const role = party.role ?? (party.isDefense ? "DEFENSE" : "MAIN");
-            const meta = ROLE_META[role] ?? ROLE_META.MAIN;
+            const meta = {color: partyColor(party), label: roleLabel(role)};
+            const Icon = getPartyIcon(party.icon, party.isDefense || role === "DEFENSE");
+            const iconSvg = renderToStaticMarkup(<Icon size={18} color={meta.color} />);
+            const iconSrc = `data:image/svg+xml;base64,${Buffer.from(iconSvg).toString("base64")}`;
             const avgGs = Math.round(
               party.members.reduce((s, m) => s + m.user.ap + m.user.dp, 0) / party.members.length);
 
@@ -210,28 +210,24 @@ export async function GET(_req: Request, { params }: { params: { warId: string }
                 background: "#141416", borderRadius: "12px",
                 border: `1px solid ${meta.color}33`, overflow: "hidden",
               }}>
-                {/* Parti başlığı */}
+                {/* Seçilen ikon ve renk, Discord PNG'sinde de aynı registry'den gelir. */}
                 <div style={{
-                  display: "flex", alignItems: "center", padding: "10px 12px",
-                  borderBottom: "1px solid #ffffff10",
+                  display: "flex", alignItems: "center", gap: "10px", height: "72px", padding: "10px 12px",
+                  background: meta.color + "0C", borderBottom: `1px solid ${meta.color}26`,
                 }}>
-                  <div style={{
-                    display: "flex", width: "7px", height: "7px", borderRadius: "4px",
-                    background: meta.color, marginRight: "8px",
-                  }} />
-                  <div style={{ display: "flex", fontSize: "15px", fontWeight: 700 }}>
-                    {party.name}
-                  </div>
-                  <div style={{
-                    display: "flex", marginLeft: "7px", fontSize: "10px", fontWeight: 800,
-                    color: meta.color, letterSpacing: "0.5px",
-                  }}>
-                    {meta.label}
-                  </div>
-                  <div style={{
-                    display: "flex", marginLeft: "auto", fontSize: "12px", color: "#9a9aa2",
-                  }}>
-                    {party.members.length} · {avgGs}
+                  <PartyIcon {...party}>
+                    {/* Satori does not reliably traverse Lucide forwardRef components. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={iconSrc} alt="" width={18} height={18} />
+                  </PartyIcon>
+                  <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", fontSize: "15px", fontWeight: 700 }}>
+                      {kisalt(party.name, 23)}
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", marginTop: "5px", fontSize: "11px" }}>
+                      <span style={{ color: meta.color, fontWeight: 700 }}>{meta.label}</span>
+                      <span style={{ marginLeft: "auto", color: "#b0b0bb" }}>{party.members.length}/{party.capacity ?? 20} · {avgGs} GS</span>
+                    </div>
                   </div>
                 </div>
 

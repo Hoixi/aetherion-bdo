@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
 
   const roleOf = new Map<string, PartyRole>();
   for (const party of allParties) {
-    const role = (party.role as PartyRole) ?? (party.isDefense ? "DEFENSE" : "MAIN");
+    const role: PartyRole = party.isDefense || party.role === "DEFENSE" ? "DEFENSE" : party.role === "FLANK" || party.role === "SCOUT" ? "FLANK" : "MAIN";
     for (const m of party.members) roleOf.set(party.warId + ":" + m.userId, role);
   }
 

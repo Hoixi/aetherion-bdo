@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:party-card": "node scripts/test-party-card.cjs",
+    "test:party-customization": "node scripts/test-party-customization.cjs",
     "test:combat-sessions": "node scripts/test-combat-sessions.cjs",
     "dev": "next dev",
     "postinstall": "prisma generate",

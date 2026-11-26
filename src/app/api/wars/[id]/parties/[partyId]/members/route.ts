@@ -8,11 +8,16 @@ export async function PUT(req: Request, { params }: { params: { id: string; part
   const session = await getServerSession(authOptions);
   if (!session?.user.canManageWars) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { memberIds } = await req.json() as { memberIds: number[] };
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return NextResponse.json({error: "Geçersiz istek."}, {status: 400});
+  const { memberIds } = body as {memberIds: number[]};
   const partyId = Number(params.partyId);
 
-  if (memberIds.length > 20) {
-    return NextResponse.json({ error: "Max 20 members per party" }, { status: 400 });
+  const target = await prisma.party.findFirst({where: {id: partyId, warId: Number(params.id)}});
+  if (!target) return NextResponse.json({error: "Parti bulunamadı."}, {status: 404});
+  if (!Array.isArray(memberIds) || memberIds.some(id => !Number.isInteger(id) || id <= 0) || new Set(memberIds).size !== memberIds.length) return NextResponse.json({error: "Geçersiz üye listesi."}, {status: 400});
+  if (memberIds.length > target.capacity) {
+    return NextResponse.json({ error: `Parti kapasitesi: ${target.capacity}` }, { status: 400 });
   }
 
   // Yöneticinin seçtiği karakter (asClass/asSpec) sil-yeniden-yaz sırasında kaybolmasın

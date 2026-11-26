@@ -1,5 +1,8 @@
 "use client";
 
+import { PartyEditor } from "./party-editor";
+import { partyColor, type PartyCustomization } from "@/lib/party-customization";
+
 import { useState, useCallback, useMemo, useRef } from "react";
 import {
   DndContext, DragOverlay, rectIntersection, pointerWithin, PointerSensor,
@@ -47,6 +50,7 @@ interface User {
 }
 
 interface PartyData {
+  icon?: string; color?: string; description?: string; capacity?: number;
   id: number;
   name: string;
   isDefense: boolean;
@@ -348,75 +352,92 @@ export function PartyBuilder({
 
   const savePartyMembers = useCallback(async (partyId: number, members: { userId: number }[]) => {
     setSaveStatus("Kaydediliyor…");
-    await fetch(`/api/wars/${warId}/parties/${partyId}/members`, {
+    const res = await fetch(`/api/wars/${warId}/parties/${partyId}/members`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ memberIds: members.map((m) => m.userId) }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error ?? "Oyuncu ataması kaydedilemedi.");
+    }
     setSaveStatus("Kaydedildi");
     setTimeout(() => setSaveStatus(null), 2000);
   }, [warId]);
 
   const handleDragEnd = useCallback(async (event: DragEndEvent) => {
     setActiveUser(null);
-    const { active, over } = event;
-    if (!over) return;
+    try {
+      const { active, over } = event;
+      if (!over) return;
 
-    const userId = Number(String(active.id).replace("member-", ""));
-    const overId = String(over.id);
+      const userId = Number(String(active.id).replace("member-", ""));
+      const overId = String(over.id);
 
-    if (overId === "pool") {
+      if (overId === "pool") {
+        const source = parties.find((p) => p.members.some((m) => m.userId === userId));
+        if (!source) return;
+        const updated = parties.map((p) =>
+          p.id === source.id ? { ...p, members: p.members.filter((m) => m.userId !== userId) } : p);
+        setParties(updated);
+        await savePartyMembers(source.id, updated.find((p) => p.id === source.id)!.members);
+        return;
+      }
+
+      let targetId: number | null = null;
+      if (overId.startsWith("party-")) {
+        targetId = Number(overId.replace("party-", ""));
+      } else if (overId.startsWith("member-")) {
+        const overUserId = Number(overId.replace("member-", ""));
+        targetId = parties.find((p) => p.members.some((m) => m.userId === overUserId))?.id ?? null;
+      }
+      if (!targetId) return;
+
+      const target = parties.find((p) => p.id === targetId);
+      if (!target) return;
+      if (target.members.length >= (target.capacity ?? 20) && !target.members.some((m) => m.userId === userId)) return;
+
       const source = parties.find((p) => p.members.some((m) => m.userId === userId));
-      if (!source) return;
-      const updated = parties.map((p) =>
-        p.id === source.id ? { ...p, members: p.members.filter((m) => m.userId !== userId) } : p);
-      setParties(updated);
-      await savePartyMembers(source.id, updated.find((p) => p.id === source.id)!.members);
-      return;
-    }
+      const user = katilanlar.find((u) => u.id === userId)!;
 
-    let targetId: number | null = null;
-    if (overId.startsWith("party-")) {
-      targetId = Number(overId.replace("party-", ""));
-    } else if (overId.startsWith("member-")) {
-      const overUserId = Number(overId.replace("member-", ""));
-      targetId = parties.find((p) => p.members.some((m) => m.userId === overUserId))?.id ?? null;
-    }
-    if (!targetId) return;
-
-    const target = parties.find((p) => p.id === targetId);
-    if (!target) return;
-    if (target.members.length >= 20 && !target.members.some((m) => m.userId === userId)) return;
-
-    const source = parties.find((p) => p.members.some((m) => m.userId === userId));
-    const user = katilanlar.find((u) => u.id === userId)!;
-
-    let updated = [...parties];
-    if (source) {
+      let updated = [...parties];
+      if (source) {
+        updated = updated.map((p) =>
+          p.id === source.id ? { ...p, members: p.members.filter((m) => m.userId !== userId) } : p);
+      }
       updated = updated.map((p) =>
-        p.id === source.id ? { ...p, members: p.members.filter((m) => m.userId !== userId) } : p);
-    }
-    updated = updated.map((p) =>
-      p.id === targetId ? { ...p, members: [...p.members, { id: 0, userId, user }] } : p);
-    setParties(updated);
+        p.id === targetId ? { ...p, members: [...p.members, { id: 0, userId, user }] } : p);
+      setParties(updated);
 
-    await savePartyMembers(targetId, updated.find((p) => p.id === targetId)!.members);
-    if (source && source.id !== targetId) {
-      await savePartyMembers(source.id, updated.find((p) => p.id === source.id)!.members);
+      await savePartyMembers(targetId, updated.find((p) => p.id === targetId)!.members);
+      if (source && source.id !== targetId) {
+        await savePartyMembers(source.id, updated.find((p) => p.id === source.id)!.members);
+      }
+      // Havuzdayken seçilen karakter partiye de taşınsın
+      const havuz = havuzSecimRef.current[userId];
+      if (!source && havuz) await karakterSecRef.current?.(targetId, userId, havuz);
+    } catch (error) {
+      // Reload authoritative assignments if either half of a move fails.
+      try {
+        const res = await fetch(`/api/wars/${warId}/parties`);
+        if (res.ok) setParties(await res.json());
+        else setParties(parties);
+      } catch { setParties(parties); }
+      setSaveStatus(error instanceof Error ? error.message : "Atama kaydedilemedi.");
     }
-    // Havuzdayken seçilen karakter partiye de taşınsın
-    const havuz = havuzSecimRef.current[userId];
-    if (!source && havuz) await karakterSecRef.current?.(targetId, userId, havuz);
-  }, [parties, katilanlar, savePartyMembers]);
+  }, [parties, katilanlar, savePartyMembers, warId]);
 
-  async function addParty() {
-    const res = await fetch(`/api/wars/${warId}/parties`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: `Parti ${parties.length + 1}` }),
-    });
-    if (res.ok) setParties([...parties, await res.json()]);
-  }
+  const [editor, setEditor] = useState<PartyData | "new" | null>(null);
+  function addParty() { setEditor("new"); }
+  const editorView = editor ? <PartyEditor key={editor === "new" ? "new" : editor.id}
+    initial={editor === "new" ? {name: `Parti ${parties.length + 1}`, icon: "Swords", color: "#EF6464", role: "CUSTOM", description: "", capacity: 20} : {name: editor.name, icon: editor.icon ?? "Swords", color: partyColor(editor), role: editor.role ?? (editor.isDefense ? "DEFENSE" : "MAIN"), description: editor.description ?? "", capacity: editor.capacity ?? 20}}
+    count={editor === "new" ? 0 : editor.members.length} onClose={() => setEditor(null)}
+    onSave={async (value: PartyCustomization) => {
+      const res = await fetch(`/api/wars/${warId}/parties${editor === "new" ? "" : `/${editor.id}`}`, {method: editor === "new" ? "POST" : "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(value)});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Kaydedilemedi.");
+      setParties(old => editor === "new" ? [...old, data] : old.map(p => p.id === editor.id ? {...p, ...data, members: p.members} : p));
+    }} /> : null;
 
   async function autoCreateParties() {
     const plan = buildAutoPartyPlan(katilanlar, memberStats, attendanceHistory, maxParticipants, tier);
@@ -511,21 +532,6 @@ export function PartyBuilder({
     if (!res.ok) setParties(onceki);
   }
 
-  async function setRole(partyId: number, role: string): Promise<{ error?: string }> {
-    const res = await fetch(`/api/wars/${warId}/parties/${partyId}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      return { error: data.error ?? "Rol değiştirilemedi." };
-    }
-    setParties(parties.map((p) =>
-      p.id === partyId ? { ...p, role, isDefense: role === "DEFENSE" } : p));
-    return {};
-  }
-
   async function deleteParty(partyId: number) {
     const p = parties.find((x) => x.id === partyId);
     if (p && p.members.length > 0 &&
@@ -555,6 +561,7 @@ export function PartyBuilder({
     return (
       <DndContext sensors={sensors} collisionDetection={collide}
                   onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+        {editorView}
         <div className="grid gap-3" style={{ gridTemplateColumns: "300px 1fr", height: "calc(100vh - 150px)", minHeight: 560 }}>
           {/* Sol: havuz — seçili üyenin detayı hemen altında */}
           <div className="grid gap-3 min-h-0" style={{ gridTemplateRows: seciliUser ? "minmax(120px, 34%) 1fr" : "1fr" }}>
@@ -618,7 +625,7 @@ export function PartyBuilder({
                 <div className="flex gap-3 h-full pb-2">
                   {parties.map((party) => (
                     <div key={party.id} className="h-full overflow-y-auto">
-                      <PartyColumn party={party} onRename={renameParty} onDelete={deleteParty} onSetRole={setRole}
+                      <PartyColumn onCustomize={() => setEditor(party)} party={party} onRename={renameParty} onDelete={deleteParty}
                                    memberStats={memberStats} attendanceHistory={attendanceHistory}
                                    currentStatuses={currentStatuses} guven={guven} onSecim={onSecim} seciliId={seciliId}
                                    onLider={setLider} />
@@ -639,6 +646,7 @@ export function PartyBuilder({
   return (
     <DndContext sensors={sensors} collisionDetection={collide}
                 onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
+        {editorView}
       <div className="space-y-4">
         {/* Özet — sayfayı kaydırmadan durumu görebilmek için */}
         <div className="flex items-center gap-x-5 gap-y-2 flex-wrap px-3.5 py-2.5
@@ -761,8 +769,8 @@ export function PartyBuilder({
         ) : (
           <div className="flex gap-3 overflow-x-auto pb-3">
             {parties.map((party) => (
-              <PartyColumn key={party.id} party={party} onRename={renameParty}
-                           onDelete={deleteParty} onSetRole={setRole}
+              <PartyColumn onCustomize={() => setEditor(party)} key={party.id} party={party} onRename={renameParty}
+                           onDelete={deleteParty}
                            memberStats={memberStats} attendanceHistory={attendanceHistory}
                            currentStatuses={currentStatuses} guven={guven} onLider={setLider} />
             ))}

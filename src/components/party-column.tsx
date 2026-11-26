@@ -1,5 +1,7 @@
 "use client";
 
+import { PartyIcon } from "./party-icon";
+import { partyColor, roleLabel, PARTY_ROLES, PARTY_PRESETS } from "@/lib/party-customization";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { MemberChip, UserPerfStats } from "./member-chip";
@@ -9,20 +11,9 @@ import type { WarAttendanceSummary, AttendanceStatus } from "@/app/api/wars/atte
 import { getClassIconUrl, getClassByID } from "@/lib/classes";
 import { guvenRengi, type GuvenOzet } from "@/components/guven-rozeti";
 
-/**
- * Tek bir parti sütunu.
- *
- * Rol seçimi üç ayrı simge butonu yerine tek bir segment şeridi: hangisinin
- * seçili olduğu bir bakışta görünüyor, yanlışlıkla başkasına basmak zor.
- * Başlıkta yalnızca ad, doluluk ve ortalama GS var; klan dağılımı ve
- * silme gibi daha seyrek işler alt satıra indi.
- */
+/** Özelleştirilmiş başlık ve ortak düzenleyici kullanan sürükle-bırak parti sütunu. */
 
-export const ROLES = [
-  { key: "MAIN", label: "Main", tone: "#e8b451" },
-  { key: "DEFENSE", label: "Savunma", tone: "#6b93ff" },
-  { key: "FLANK", label: "Flank", tone: "#b98cff" },
-] as const;
+export const ROLES = PARTY_ROLES.map(key => ({key, label: roleLabel(key), tone: PARTY_PRESETS.find(p => p.role === key)?.color ?? partyColor({role: key})}));
 
 export type PartyMemberData = {
   id: number;
@@ -37,10 +28,10 @@ export type PartyMemberData = {
 };
 
 interface PartyColumnProps {
-  party: { id: number; name: string; isDefense: boolean; role?: string; leaderId?: number | null; members: PartyMemberData[] };
+  onCustomize?: () => void;
+  party: { icon?: string; color?: string; description?: string; capacity?: number; id: number; name: string; isDefense: boolean; role?: string; leaderId?: number | null; members: PartyMemberData[] };
   onRename: (partyId: number, name: string) => void;
   onDelete: (partyId: number) => void;
-  onSetRole: (partyId: number, role: string) => Promise<{ error?: string }>;
   memberStats?: Record<number, UserPerfStats>;
   currentStatuses?: Record<number, AttendanceStatus>;
   attendanceHistory?: WarAttendanceSummary[];
@@ -55,17 +46,18 @@ interface PartyColumnProps {
 }
 
 export function PartyColumn({
-  party, onRename, onDelete, onSetRole, memberStats, attendanceHistory,
+  party, onCustomize, onRename, onDelete, memberStats, attendanceHistory,
   currentStatuses, capacity = 20, guven, onSecim, seciliId, onLider,
 }: PartyColumnProps) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(party.name);
-  const [roleErr, setRoleErr] = useState<string | null>(null);
+
   const { setNodeRef, isOver } = useDroppable({ id: `party-${party.id}` });
 
+  capacity = party.capacity ?? capacity;
   const memberIds = party.members.map((m) => `member-${m.userId}`);
   const role = party.role ?? (party.isDefense ? "DEFENSE" : "MAIN");
-  const roleMeta = ROLES.find((r) => r.key === role) ?? ROLES[0];
+  const roleMeta = {tone: partyColor(party)};
 
   const count = party.members.length;
   const avgAp = count ? Math.round(party.members.reduce((s, m) => s + m.user.ap, 0) / count) : 0;
@@ -100,15 +92,6 @@ export function PartyColumn({
     if (name !== party.name) onRename(party.id, name);
   }
 
-  async function pickRole(next: string) {
-    setRoleErr(null);
-    const res = await onSetRole(party.id, next);
-    if (res?.error) {
-      setRoleErr(res.error);
-      setTimeout(() => setRoleErr(null), 3000);
-    }
-  }
-
   return (
     <div ref={setNodeRef}
          className="flex-shrink-0 w-[268px] rounded-xl border transition-colors bg-bdo-surface"
@@ -119,7 +102,7 @@ export function PartyColumn({
       {/* Başlık */}
       <div className="px-3 pt-2.5 pb-2 border-b border-bdo-border">
         <div className="flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: roleMeta.tone }} />
+          <button type="button" onClick={onCustomize} aria-label={`${party.name} özelleştir`} title="Partiyi özelleştir"><PartyIcon {...party} /></button>
           {editing ? (
             <input value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName}
                    onKeyDown={(e) => e.key === "Enter" && saveName()} autoFocus
@@ -140,20 +123,8 @@ export function PartyColumn({
           </span>
         </div>
 
-        {/* Rol — tek segment şeridi */}
-        <div className="flex mt-2 rounded-md overflow-hidden border border-bdo-border">
-          {ROLES.map((r) => (
-            <button key={r.key} onClick={() => pickRole(r.key)}
-                    className="flex-1 text-[10px] py-1 font-semibold transition-colors"
-                    style={role === r.key
-                      ? { background: r.tone + "26", color: r.tone }
-                      : { color: "#5e5e66" }}>
-              {r.label}
-            </button>
-          ))}
-        </div>
-        {roleErr && <p className="text-[10px] text-red-400 mt-1">{roleErr}</p>}
-
+        <button type="button" onClick={onCustomize} className="mt-2 text-xs hover:underline" style={{color: roleMeta.tone}}>{roleLabel(role)} · Düzenle</button>
+        {party.description && <p className="text-[11px] text-bdo-text-secondary mt-1 whitespace-pre-wrap break-words">{party.description}</p>}
         {/* Class dağılımı */}
         {siniflar.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 mt-2">
