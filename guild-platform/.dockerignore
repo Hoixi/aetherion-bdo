@@ -1,0 +1,9 @@
+node_modules
+.next
+.qa
+data
+.git
+.env*
+*.sqlite*
+*.tsbuildinfo
+npm-debug.log*
